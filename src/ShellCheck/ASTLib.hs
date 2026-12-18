@@ -778,27 +778,34 @@ prop_executableFromShebang11 = executableFromShebang "/bin/busybox ash" == "busy
 
 -- Get the shell executable from a string like '/usr/bin/env bash'
 executableFromShebang :: String -> String
-executableFromShebang = shellFor
+executableFromShebang = fst . splitShebang
+
+-- Identify the interpreter and its own arguments, excluding env's options.
+splitShebang :: String -> (String, [String])
+splitShebang = shellFor
   where
     re = mkRegex "/env +(-S|--split-string=?)? *(.*)"
     shellFor s | s `matches` re =
         case matchRegex re s of
-            Just [flag, shell] -> fromEnvArgs (words shell)
-            _ -> ""
+            Just [_, shell] -> fromEnvArgs (words shell)
+            _ -> ("", [])
     shellFor sb =
         case words sb of
-            [] -> ""
-            [x] -> basename x
+            [] -> ("", [])
+            [x] -> (basename x, [])
             (first:second:args) | basename first == "busybox" ->
                 case basename second of
-                   "sh" -> "busybox sh"
-                   "ash" -> "busybox ash"
-                   x -> x
+                   "sh" -> ("busybox sh", args)
+                   "ash" -> ("busybox ash", args)
+                   x -> (x, args)
             (first:args) | basename first == "env" ->
                 fromEnvArgs args
-            (first:_) -> basename first
+            (first:args) -> (basename first, args)
 
-    fromEnvArgs args = fromMaybe "" $ find (notElem '=') $ skipFlags args
+    fromEnvArgs args =
+        case dropWhile (elem '=') (skipFlags args) of
+            [] -> ("", [])
+            (shell:flags) -> (shell, flags)
     basename s = reverse . takeWhile (/= '/') . reverse $ s
     skipFlags = dropWhile ("-" `isPrefixOf`)
 

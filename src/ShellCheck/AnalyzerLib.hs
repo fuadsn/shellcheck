@@ -269,11 +269,14 @@ makeParameters spec = params
 isOptionSet :: [Char] -> Maybe Char -> Token -> Bool
 isOptionSet longOpt shortOpt root = isNothing $ doAnalysis (guard . not . isSetOption) root
   where
-    shebangRegex c = mkRegex $ "[[:space:]]-[^-]*" ++ [c]
+    isShellOption a = length a > 1 && head a `elem` "-+" && a /= "--"
+    hasShortOption c ('-':flags@(flag:_)) = flag /= '-' && c `elem` flags
+    hasShortOption _ _ = False
+
     isSetOption t =
         case t of
-            T_Script _ (T_Literal _ str) _ | isJust shortOpt ->
-                str `matches` shebangRegex (fromJust shortOpt)
+            T_Script _ (T_Literal _ str) _ | Just c <- shortOpt ->
+                any (hasShortOption c) $ takeWhile isShellOption $ snd $ splitShebang str
 
             T_SimpleCommand {}  -> fromMaybe False $ do
                 cmd <- getCommandName t
