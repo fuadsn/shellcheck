@@ -776,6 +776,15 @@ prop_executableFromShebang9 = executableFromShebang "/usr/bin/env foo=bar dash" 
 prop_executableFromShebang10 = executableFromShebang "/bin/busybox sh" == "busybox sh"
 prop_executableFromShebang11 = executableFromShebang "/bin/busybox ash" == "busybox ash"
 
+prop_executableFromShebang12 =
+    executableFromShebang "/usr/bin/env -S -i V=\"x y\" sh" == "sh"
+prop_executableFromShebang13 =
+    executableFromShebang "/usr/bin/env --split-string -i 'V=x y' dash" == "dash"
+prop_executableFromShebang14 =
+    executableFromShebang "/usr/bin/env -S -i V='x y' bash -x" == "bash"
+prop_executableFromShebang15 =
+    executableFromShebang "/usr/bin/env -S -i \"V=x y\" ksh" == "ksh"
+
 -- Get the shell executable from a string like '/usr/bin/env bash'
 executableFromShebang :: String -> String
 executableFromShebang = shellFor
@@ -783,7 +792,8 @@ executableFromShebang = shellFor
     re = mkRegex "/env +(-S|--split-string=?)? *(.*)"
     shellFor s | s `matches` re =
         case matchRegex re s of
-            Just [flag, shell] -> fromEnvArgs (words shell)
+            Just [flag, shell] ->
+                fromEnvArgs $ if null flag then words shell else splitEnvWords shell
             _ -> ""
     shellFor sb =
         case words sb of
@@ -801,6 +811,22 @@ executableFromShebang = shellFor
     fromEnvArgs args = fromMaybe "" $ find (notElem '=') $ skipFlags args
     basename s = reverse . takeWhile (/= '/') . reverse $ s
     skipFlags = dropWhile ("-" `isPrefixOf`)
+
+    -- For env -S, spaces inside quoted assignments are not argument boundaries.
+    -- Retain the original text; shell detection only needs to skip those words.
+    splitEnvWords = split Nothing []
+      where
+        split _ word [] = emit word []
+        split quote word ('\\':c:rest)
+            | quote /= Just '\'' || c == '\'' || c == '\\' = split quote (c:'\\':word) rest
+        split quote word (c:rest)
+            | quote == Just c = split Nothing (c:word) rest
+            | isNothing quote && c `elem` "'\"" = split (Just c) (c:word) rest
+            | isNothing quote && isSpace c = emit word $ split Nothing [] rest
+            | otherwise = split quote (c:word) rest
+        emit [] rest = rest
+        emit word rest = reverse word : rest
+
 
 
 -- Determining if a name is a variable
